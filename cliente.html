@@ -1,0 +1,998 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>SocketChat — TCP</title>
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=IBM+Plex+Mono:wght@400;600&family=Mulish:wght@400;600&display=swap" rel="stylesheet"/>
+  <style>
+    :root {
+      --negro:     #080B10;
+      --panel:     #0F1318;
+      --card:      #161C24;
+      --borde:     #1F2A35;
+      --verde:     #00FFA3;
+      --azul:      #45B7D1;
+      --amarillo:  #FFEAA7;
+      --morado:    #DDA0DD;
+      --rojo:      #FF4757;
+      --texto:     #D8E0E8;
+      --muted:     #4A5568;
+      --dim:       #8899AA;
+      --r:         10px;
+      --c-broadcast: #00FFA3;
+      --c-multicast: #FFEAA7;
+      --c-anycast:   #DDA0DD;
+      --c-unicast:   #45B7D1;
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; overflow: hidden; }
+    body {
+      background: var(--negro);
+      font-family: 'Mulish', sans-serif;
+      color: var(--texto);
+      display: flex; align-items: center; justify-content: center;
+      background-image:
+        radial-gradient(ellipse 70% 50% at 15% 5%, rgba(0,255,163,0.05) 0%, transparent 55%),
+        radial-gradient(ellipse 50% 40% at 85% 95%, rgba(69,183,209,0.05) 0%, transparent 55%);
+    }
+
+    /* ── LOGIN ── */
+    #login {
+      display: flex; flex-direction: column; align-items: center;
+      gap: 24px; animation: subir .5s ease;
+    }
+    .logo h1 {
+      font-family: 'Syne', sans-serif; font-weight: 800;
+      font-size: 3rem; letter-spacing: -3px;
+      color: var(--verde); text-align: center;
+      text-shadow: 0 0 40px rgba(0,255,163,0.3);
+    }
+    .logo p {
+      font-family: 'IBM Plex Mono', monospace; font-size: .68rem;
+      color: var(--muted); letter-spacing: 3px; text-transform: uppercase;
+      text-align: center; margin-top: 4px;
+    }
+    .login-box {
+      background: var(--panel); border: 1px solid var(--borde);
+      border-radius: 18px; padding: 32px 40px; width: 360px;
+      display: flex; flex-direction: column; gap: 16px;
+      box-shadow: 0 0 80px rgba(0,255,163,0.05), 0 24px 48px rgba(0,0,0,0.5);
+    }
+    .campo label {
+      display: block; font-family: 'IBM Plex Mono', monospace;
+      font-size: .65rem; letter-spacing: 2px; text-transform: uppercase;
+      color: var(--muted); margin-bottom: 7px;
+    }
+    .campo input {
+      width: 100%; background: var(--negro); border: 1px solid var(--borde);
+      border-radius: var(--r); padding: 12px 15px; font-size: .95rem;
+      color: var(--texto); font-family: 'Mulish', sans-serif; outline: none;
+      transition: border-color .2s, box-shadow .2s;
+    }
+    .campo input:focus { border-color: var(--verde); box-shadow: 0 0 0 3px rgba(0,255,163,0.1); }
+    .campo input::placeholder { color: var(--muted); }
+    #btn-entrar {
+      background: var(--verde); color: #080B10; border: none;
+      border-radius: var(--r); padding: 13px;
+      font-family: 'Syne', sans-serif; font-weight: 700;
+      font-size: .95rem; letter-spacing: 1px; cursor: pointer;
+      transition: transform .15s, box-shadow .15s;
+      box-shadow: 0 4px 24px rgba(0,255,163,0.25);
+    }
+    #btn-entrar:hover { transform: translateY(-2px); box-shadow: 0 8px 32px rgba(0,255,163,0.4); }
+    #btn-entrar:active { transform: scale(.97); }
+    .login-tags { display: flex; gap: 7px; flex-wrap: wrap; justify-content: center; }
+    .tag {
+      font-family: 'IBM Plex Mono', monospace; font-size: .62rem;
+      padding: 3px 9px; border-radius: 20px; border: 1px solid;
+    }
+    .tag-verde    { color: var(--c-broadcast); border-color: rgba(0,255,163,0.3);   background: rgba(0,255,163,0.06); }
+    .tag-azul     { color: var(--c-unicast);   border-color: rgba(69,183,209,0.3);  background: rgba(69,183,209,0.06); }
+    .tag-amarillo { color: var(--c-multicast); border-color: rgba(255,234,167,0.3); background: rgba(255,234,167,0.06); }
+    .tag-morado   { color: var(--c-anycast);   border-color: rgba(221,160,221,0.3); background: rgba(221,160,221,0.06); }
+    .tag-gris     { color: var(--dim);         border-color: var(--borde);          background: transparent; }
+
+    /* ── LAYOUT PRINCIPAL ── */
+    #chat { display: none; width: 100vw; height: 100vh; }
+    #chat.visible {
+      display: grid;
+      grid-template-columns: 260px 1fr;
+      animation: subir .4s ease;
+    }
+
+    /* ════════════════════════════════
+       SIDEBAR
+    ════════════════════════════════ */
+    .sidebar {
+      background: var(--panel);
+      border-right: 1px solid var(--borde);
+      display: flex; flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Cabecera del sidebar */
+    .sb-header {
+      padding: 14px 16px 10px;
+      border-bottom: 1px solid var(--borde);
+      flex-shrink: 0;
+    }
+    .sb-header h2 {
+      font-family: 'Syne', sans-serif; font-weight: 800;
+      font-size: 1.1rem; color: var(--verde); letter-spacing: -1px;
+    }
+    .sb-header small {
+      font-family: 'IBM Plex Mono', monospace; font-size: .58rem;
+      color: var(--muted); letter-spacing: 1px;
+    }
+
+    /* Estado de conexión */
+    .estado {
+      display: flex; align-items: center; gap: 7px;
+      padding: 6px 16px; background: var(--card);
+      border-bottom: 1px solid var(--borde); flex-shrink: 0;
+    }
+    .punto { width: 7px; height: 7px; border-radius: 50%; background: var(--rojo); flex-shrink: 0; transition: background .3s; }
+    .punto.on { background: var(--verde); box-shadow: 0 0 6px var(--verde); }
+    .estado span { font-size: .72rem; color: var(--dim); font-family: 'IBM Plex Mono', monospace; }
+
+    /* Scroll general del sidebar */
+    .sb-scroll { flex: 1; overflow-y: auto; display: flex; flex-direction: column; }
+    .sb-scroll::-webkit-scrollbar { width: 3px; }
+    .sb-scroll::-webkit-scrollbar-thumb { background: var(--borde); border-radius: 3px; }
+
+    /* Etiqueta de sección */
+    .sb-label {
+      padding: 12px 16px 4px;
+      font-family: 'IBM Plex Mono', monospace; font-size: .58rem;
+      letter-spacing: 2px; text-transform: uppercase; color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    /* ── BOTÓN SALA GENERAL ── */
+    .sb-sala-btn {
+      display: flex; align-items: center; gap: 10px;
+      margin: 4px 9px; padding: 8px 10px;
+      border-radius: 10px; cursor: pointer;
+      border: 1px solid transparent;
+      transition: background .15s, border-color .15s;
+    }
+    .sb-sala-btn:hover { background: var(--card); }
+    .sb-sala-btn.activo {
+      background: rgba(0,255,163,0.08);
+      border-color: rgba(0,255,163,0.25);
+    }
+    .sb-sala-ico {
+      width: 32px; height: 32px; border-radius: 9px;
+      background: rgba(0,255,163,0.15); border: 1px solid rgba(0,255,163,0.3);
+      display: flex; align-items: center; justify-content: center;
+      font-size: .9rem; flex-shrink: 0;
+    }
+    .sb-sala-info { flex: 1; min-width: 0; }
+    .sb-sala-info strong {
+      display: block; font-size: .82rem; font-weight: 700;
+      color: var(--texto); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .sb-sala-info span {
+      font-family: 'IBM Plex Mono', monospace; font-size: .6rem; color: var(--muted);
+    }
+
+    /* ── LISTA DE USUARIOS (para unicast) ── */
+    #lista-usuarios { padding: 3px 9px 4px; }
+    .usr-item {
+      display: flex; align-items: center; gap: 8px;
+      padding: 6px 10px; border-radius: 10px;
+      cursor: pointer; border: 1px solid transparent;
+      transition: background .15s, border-color .15s;
+      position: relative;
+    }
+    .usr-item:hover { background: var(--card); }
+    .usr-item.activo {
+      background: rgba(69,183,209,0.08);
+      border-color: rgba(69,183,209,0.25);
+    }
+    .usr-ava {
+      width: 30px; height: 30px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-family: 'Syne', sans-serif; font-weight: 700;
+      font-size: .72rem; color: #080B10; flex-shrink: 0;
+      position: relative;
+    }
+    .usr-info { flex: 1; min-width: 0; }
+    .usr-nombre { font-size: .82rem; font-weight: 600; color: var(--texto); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .usr-preview { font-size: .68rem; color: var(--muted); font-family: 'IBM Plex Mono', monospace; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .yo-tag {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: .55rem; background: var(--verde); color: #080B10;
+      padding: 1px 5px; border-radius: 4px; font-weight: 700; flex-shrink: 0;
+    }
+    /* Badge de mensajes no leídos */
+    .badge-unread {
+      background: var(--azul); color: #080B10;
+      font-family: 'Syne', sans-serif; font-weight: 700; font-size: .6rem;
+      min-width: 18px; height: 18px; border-radius: 9px;
+      display: flex; align-items: center; justify-content: center;
+      padding: 0 4px; flex-shrink: 0;
+    }
+    .badge-unread.oculto { display: none; }
+
+    /* OSI box */
+    .osi-box {
+      margin: 8px 9px 9px; background: var(--card);
+      border: 1px solid var(--borde); border-radius: var(--r); padding: 9px 12px;
+    }
+    .osi-box p {
+      font-family: 'IBM Plex Mono', monospace; font-size: .58rem;
+      letter-spacing: 2px; text-transform: uppercase; color: var(--muted); margin-bottom: 5px;
+    }
+    .osi-fila {
+      display: flex; justify-content: space-between;
+      padding: 2px 0; font-size: .68rem; color: var(--dim);
+      border-bottom: 1px solid var(--borde);
+    }
+    .osi-fila:last-child { border-bottom: none; }
+    .osi-fila span:last-child { font-family: 'IBM Plex Mono', monospace; color: var(--verde); font-size: .65rem; }
+
+    /* ════════════════════════════════
+       ÁREA PRINCIPAL (main)
+    ════════════════════════════════ */
+    .main { display: flex; flex-direction: column; overflow: hidden; background: var(--negro); }
+
+    /* Topbar */
+    .topbar {
+      padding: 11px 20px; border-bottom: 1px solid var(--borde);
+      display: flex; align-items: center; justify-content: space-between;
+      background: var(--panel); flex-shrink: 0;
+    }
+    .topbar-izq { display: flex; align-items: center; gap: 10px; }
+    .topbar-ava {
+      width: 34px; height: 34px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-family: 'Syne', sans-serif; font-weight: 700;
+      font-size: .8rem; color: #080B10; flex-shrink: 0;
+    }
+    .topbar-ava.sala {
+      border-radius: 9px;
+      background: rgba(0,255,163,0.15); border: 1px solid rgba(0,255,163,0.3);
+      font-size: 1rem;
+    }
+    .topbar-txt h3 { font-family: 'Syne', sans-serif; font-size: .9rem; font-weight: 700; }
+    .topbar-txt p  { font-size: .7rem; color: var(--muted); font-family: 'IBM Plex Mono', monospace; margin-top: 1px; }
+    .topbar-der { display: flex; gap: 7px; }
+
+    /* Barra de modos (solo en sala general) */
+    .barra-modos {
+      display: none; gap: 6px; padding: 8px 20px;
+      border-bottom: 1px solid var(--borde);
+      background: var(--panel); flex-shrink: 0; flex-wrap: wrap; align-items: center;
+    }
+    .barra-modos.visible { display: flex; }
+    .barra-modos span { font-family: 'IBM Plex Mono', monospace; font-size: .65rem; color: var(--muted); margin-right: 3px; }
+    .btn-modo {
+      border: 1px solid var(--borde); background: transparent; border-radius: 20px;
+      padding: 4px 13px; font-family: 'IBM Plex Mono', monospace;
+      font-size: .68rem; color: var(--dim); cursor: pointer; transition: all .2s;
+    }
+    .btn-modo:hover { background: var(--card); color: var(--texto); }
+    .btn-modo.activo[data-modo="broadcast"] { background: rgba(0,255,163,0.12);   border-color: var(--c-broadcast); color: var(--c-broadcast); }
+    .btn-modo.activo[data-modo="multicast"] { background: rgba(255,234,167,0.12); border-color: var(--c-multicast); color: var(--c-multicast); }
+    .btn-modo.activo[data-modo="anycast"]   { background: rgba(221,160,221,0.12); border-color: var(--c-anycast);   color: var(--c-anycast); }
+
+    /* Control multicast checkboxes */
+    .ctrl-multicast {
+      display: none; flex-direction: column; gap: 6px;
+      padding: 8px 20px; background: var(--card);
+      border-bottom: 1px solid var(--borde); flex-shrink: 0;
+    }
+    .ctrl-multicast.visible { display: flex; }
+    .ctrl-multicast-label { font-family: 'IBM Plex Mono', monospace; font-size: .68rem; color: var(--c-multicast); }
+    #checks-multicast { display: flex; flex-wrap: wrap; gap: 7px; }
+    .check-item {
+      display: flex; align-items: center; gap: 6px;
+      background: var(--panel); border: 1px solid var(--borde);
+      border-radius: 20px; padding: 4px 11px 4px 6px;
+      cursor: pointer; transition: border-color .2s, background .2s; user-select: none;
+    }
+    .check-item:hover { border-color: var(--c-multicast); background: rgba(255,234,167,0.06); }
+    .check-item input[type="checkbox"] { display: none; }
+    .check-item:has(input:checked) { border-color: var(--c-multicast); background: rgba(255,234,167,0.08); }
+    .check-item input:checked ~ .check-nombre { color: var(--c-multicast); font-weight: 700; }
+    .check-ava {
+      width: 20px; height: 20px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-family: 'Syne', sans-serif; font-weight: 700;
+      font-size: .62rem; color: #080B10; flex-shrink: 0;
+    }
+    .check-nombre { font-size: .78rem; color: var(--texto); }
+    .checks-vacio { font-size: .72rem; color: var(--muted); font-family: 'IBM Plex Mono', monospace; }
+
+    /* Banner unicast (dentro del chat privado) */
+    .banner-unicast {
+      display: none; align-items: center; gap: 8px;
+      padding: 7px 20px; background: rgba(69,183,209,0.07);
+      border-bottom: 1px solid rgba(69,183,209,0.2); flex-shrink: 0;
+      font-family: 'IBM Plex Mono', monospace; font-size: .68rem; color: var(--azul);
+    }
+    .banner-unicast.visible { display: flex; }
+
+    /* ── CONTENEDOR DE MENSAJES ── */
+    /* Cada "vista" de chat es un div; solo uno es visible */
+    .chats-wrapper { flex: 1; overflow: hidden; position: relative; }
+    .chat-view {
+      position: absolute; inset: 0;
+      overflow-y: auto; padding: 16px 20px;
+      display: none; flex-direction: column; gap: 3px;
+    }
+    .chat-view.visible { display: flex; }
+    .chat-view::-webkit-scrollbar { width: 4px; }
+    .chat-view::-webkit-scrollbar-thumb { background: var(--borde); border-radius: 4px; }
+
+    /* Mensajes */
+    .msg-sistema {
+      align-self: center; font-family: 'IBM Plex Mono', monospace;
+      font-size: .7rem; color: var(--muted); background: var(--card);
+      border: 1px solid var(--borde); border-radius: 20px; padding: 4px 13px; margin: 5px 0;
+    }
+    .msg-wrap { display: flex; align-items: flex-end; gap: 7px; max-width: 74%; animation: aparecer .18s ease; }
+    .msg-wrap.propio  { align-self: flex-end;  flex-direction: row-reverse; }
+    .msg-wrap.ajeno   { align-self: flex-start; }
+    .msg-ava {
+      width: 26px; height: 26px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-family: 'Syne', sans-serif; font-weight: 700;
+      font-size: .66rem; color: #080B10; flex-shrink: 0;
+    }
+    .msg-contenido { display: flex; flex-direction: column; gap: 2px; }
+    .msg-meta { display: flex; align-items: baseline; gap: 5px; font-size: .65rem; flex-wrap: wrap; }
+    .msg-wrap.propio .msg-meta { justify-content: flex-end; }
+    .msg-autor { font-family: 'IBM Plex Mono', monospace; font-weight: 600; }
+    .msg-hora  { color: var(--muted); }
+    .msg-dest  { color: var(--dim); font-style: italic; }
+    .msg-modo-tag {
+      font-family: 'IBM Plex Mono', monospace; font-size: .58rem;
+      border: 1px solid; border-radius: 10px; padding: 1px 5px;
+    }
+    .msg-burbuja {
+      padding: 8px 14px; border-radius: 16px;
+      font-size: .88rem; line-height: 1.55; word-break: break-word;
+    }
+    .msg-wrap.propio .msg-burbuja { background: var(--verde); color: #080B10; font-weight: 600; border-bottom-right-radius: 4px; }
+    .msg-wrap.ajeno  .msg-burbuja { background: var(--card); border: 1px solid var(--borde); color: var(--texto); border-bottom-left-radius: 4px; }
+    .msg-wrap.ajeno[data-modo="unicast"]   .msg-burbuja { border-color: rgba(69,183,209,0.4); }
+    .msg-wrap.ajeno[data-modo="multicast"] .msg-burbuja { border-color: rgba(255,234,167,0.4); }
+    .msg-wrap.ajeno[data-modo="anycast"]   .msg-burbuja { border-color: rgba(221,160,221,0.4); }
+
+    /* ── INPUT BAR ── */
+    .inputbar {
+      padding: 11px 20px; border-top: 1px solid var(--borde);
+      background: var(--panel); display: flex; gap: 9px; align-items: center; flex-shrink: 0;
+    }
+    #inp-msg {
+      flex: 1; background: var(--negro); border: 1px solid var(--borde);
+      border-radius: var(--r); padding: 11px 15px; font-size: .9rem;
+      color: var(--texto); font-family: 'Mulish', sans-serif; outline: none;
+      transition: border-color .2s, box-shadow .2s;
+    }
+    #inp-msg:focus { border-color: var(--verde); box-shadow: 0 0 0 3px rgba(0,255,163,0.1); }
+    #inp-msg::placeholder { color: var(--muted); }
+    #inp-msg:disabled { opacity: .35; cursor: not-allowed; }
+    /* Input focus color cambia según modo */
+    body.modo-unicast   #inp-msg:focus { border-color: var(--azul);     box-shadow: 0 0 0 3px rgba(69,183,209,0.1); }
+    body.modo-multicast #inp-msg:focus { border-color: var(--amarillo); box-shadow: 0 0 0 3px rgba(255,234,167,0.1); }
+    body.modo-anycast   #inp-msg:focus { border-color: var(--morado);   box-shadow: 0 0 0 3px rgba(221,160,221,0.1); }
+
+    #btn-enviar {
+      background: var(--verde); border: none; border-radius: var(--r);
+      width: 44px; height: 44px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+      transition: transform .15s, box-shadow .15s, background .2s;
+      box-shadow: 0 4px 16px rgba(0,255,163,0.25);
+    }
+    #btn-enviar:hover  { transform: translateY(-2px); box-shadow: 0 6px 24px rgba(0,255,163,0.4); }
+    #btn-enviar:active { transform: scale(.95); }
+    #btn-enviar:disabled { opacity: .35; cursor: not-allowed; transform: none; }
+    #btn-enviar svg { fill: #080B10; }
+    body.modo-unicast   #btn-enviar { background: var(--azul);     box-shadow: 0 4px 16px rgba(69,183,209,0.25); }
+    body.modo-multicast #btn-enviar { background: var(--amarillo); box-shadow: 0 4px 16px rgba(255,234,167,0.25); }
+    body.modo-anycast   #btn-enviar { background: var(--morado);   box-shadow: 0 4px 16px rgba(221,160,221,0.25); }
+
+
+    /* ── PANTALLA VACÍA ── */
+    .pantalla-vacia {
+      flex: 1; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 14px;
+      animation: aparecer .3s ease;
+    }
+    .pv-ico { font-size: 2.8rem; opacity: .2; }
+    .pv-txt {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: .78rem; color: var(--muted);
+      letter-spacing: .5px; text-align: center; line-height: 1.8;
+    }
+    .pv-txt strong {
+      display: block; font-family: 'Syne', sans-serif;
+      font-size: 1rem; color: var(--dim); margin-bottom: 4px;
+      letter-spacing: -0.5px;
+    }
+    /* ── AREA ACTIVA ── */
+    .area-activa { display: flex; flex-direction: column; flex: 1; overflow: hidden; }
+    /* ── BOTÓN ANYCAST ── */
+    #btn-anycast {
+      background: transparent; border: 1px solid rgba(221,160,221,0.4);
+      border-radius: var(--r); width: 44px; height: 44px; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 1.1rem; flex-shrink: 0; color: var(--morado);
+      transition: background .2s, border-color .2s, transform .15s;
+    }
+    #btn-anycast:hover { background: rgba(221,160,221,0.1); border-color: var(--morado); transform: translateY(-2px); }
+    #btn-anycast:active { transform: scale(.95); }
+
+    @keyframes subir    { from { opacity:0; transform:translateY(12px); } to { opacity:1; transform:translateY(0); } }
+    @keyframes aparecer { from { opacity:0; transform:translateY(5px);  } to { opacity:1; transform:translateY(0); } }
+  </style>
+</head>
+<body>
+
+<!-- ══════════════════════ LOGIN ══════════════════════ -->
+<div id="login">
+  <div class="logo">
+    <h1>SocketChat</h1>
+    <p>TCP · Python Socket</p>
+  </div>
+  <div class="login-box">
+    <div class="campo">
+      <label>Tu nombre</label>
+      <input id="inp-nombre" type="text" placeholder="Ej: Carlos, María…" maxlength="20" autocomplete="off"/>
+    </div>
+    <button id="btn-entrar" onclick="conectar()">ENTRAR AL CHAT</button>
+    <div class="login-tags">
+      <span class="tag tag-verde">📢 Broadcast</span>
+      <span class="tag tag-azul">🎯 Unicast</span>
+      <span class="tag tag-amarillo">👥 Multicast</span>
+      <span class="tag tag-morado">⚡ Anycast</span>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════ CHAT ══════════════════════ -->
+<div id="chat">
+
+  <!-- ─── SIDEBAR ─── -->
+  <div class="sidebar">
+    <div class="sb-header">
+      <h2>SocketChat</h2>
+      <small>TCP · PYTHON SOCKET</small>
+    </div>
+    <div class="estado">
+      <div class="punto" id="punto"></div>
+      <span id="estado-txt">Desconectado</span>
+      </div>
+
+    <div class="sb-scroll">
+
+      <!-- Sala general -->
+      <div class="sb-label">General</div>
+      <div class="sb-sala-btn" id="sb-sala" onclick="abrirSala()">
+        <div class="sb-sala-ico">💬</div>
+        <div class="sb-sala-info">
+          <strong>Sala General</strong>
+          <span id="ci-sala-preview">Broadcast · Multicast · Anycast</span>
+        </div>
+        <div class="badge-unread oculto" id="badge-sala">0</div>
+      </div>
+      <div style="padding:2px 16px 6px">
+        <span id="txt-conteo" style="font-family:'IBM Plex Mono',monospace;font-size:.6rem;color:var(--muted)">0 usuarios</span>
+      </div>
+
+      <!-- Mensajes privados (unicast) -->
+      <div class="sb-label">Mensajes privados</div>
+      <div id="lista-usuarios"></div>
+
+      <!-- OSI box -->
+      <div class="osi-box">
+        <p>Capas OSI activas</p>
+        <div class="osi-fila"><span>L4 Transporte</span><span>TCP</span></div>
+        <div class="osi-fila"><span>L5 Sesión</span>    <span>WS manual</span></div>
+        <div class="osi-fila"><span>L6 Presentación</span><span>JSON</span></div>
+        <div class="osi-fila"><span>L7 Aplicación</span><span>HTML5/JS</span></div>
+        <div class="osi-fila"><span>Handshake</span>   <span>SHA1+B64</span></div>
+        <div class="osi-fila"><span>Framing</span>     <span>RFC 6455</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ─── MAIN ─── -->
+  <div class="main">
+
+    <!-- PANTALLA VACÍA (se muestra hasta que el usuario abra un chat) -->
+    <div id="pantalla-vacia" class="pantalla-vacia">
+      <div class="pv-ico">💬</div>
+      <div class="pv-txt">
+        <strong>Selecciona una conversación</strong>
+        Abre la Sala General o un chat privado<br>desde el panel izquierdo.
+      </div>
+    </div>
+
+    <!-- ÁREA ACTIVA (oculta hasta que se abra algo) -->
+    <div id="area-activa" class="area-activa" style="display:none">
+
+      <!-- Topbar -->
+      <div class="topbar">
+        <div class="topbar-izq">
+          <div class="topbar-ava sala" id="topbar-ava">💬</div>
+          <div class="topbar-txt">
+            <h3 id="topbar-titulo">Sala General</h3>
+            <p id="topbar-sub">Broadcast</p>
+          </div>
+        </div>
+        <div class="topbar-der">
+          <span class="tag tag-gris">TCP · Puerto 9000</span>
+        </div>
+      </div>
+
+      <!-- Barra de sala: solo Broadcast.
+           Multicast tiene su propio panel desplegable debajo del input. -->
+      <div class="barra-modos" id="barra-modos">
+        <span>Sala general</span>
+        <button class="btn-modo activo" id="modo-broadcast" data-modo="broadcast" onclick="setModo('broadcast')">📢 Broadcast</button>
+        <button class="btn-modo" id="modo-multicast" data-modo="multicast" onclick="setModo('multicast')">👥 Multicast</button>
+      </div>
+
+      <!-- Panel multicast (se despliega solo cuando se activa multicast) -->
+      <div class="ctrl-multicast" id="ctrl-multicast">
+        <span class="ctrl-multicast-label">👥 Enviar a:</span>
+        <div id="checks-multicast"><p class="checks-vacio">Sin otros usuarios conectados</p></div>
+      </div>
+
+      <!-- Banner unicast / anycast -->
+      <div class="banner-unicast" id="banner-unicast">
+        🎯 <span id="banner-unicast-txt">Chat privado</span>
+      </div>
+
+      <!-- Contenedor de vistas de chat -->
+      <div class="chats-wrapper">
+        <!-- Vista sala general -->
+        <div class="chat-view" id="chat-sala"></div>
+        <!-- Las vistas privadas se crean dinámicamente -->
+      </div>
+
+      <!-- Input bar -->
+      <div class="inputbar">
+        <input id="inp-msg" type="text" placeholder="Mensaje a todos…" maxlength="400" disabled/>
+        <!-- Botón anycast solo aparece en la sala general -->
+        <button id="btn-anycast" onclick="enviarAnycast()" title="⚡ Anycast — envío privado a usuario al azar" style="display:none">⚡</button>
+        <button id="btn-enviar" onclick="enviar()" disabled>
+          <svg width="17" height="17" viewBox="0 0 24 24"><path d="M2 21l21-9L2 3v7l15 2-15 2z"/></svg>
+        </button>
+      </div>
+
+    </div><!-- /area-activa -->
+  </div>
+</div>
+
+<script>
+  // ═══════════════════════════════════════════════════
+  //  ESTADO
+  // ═══════════════════════════════════════════════════
+  let ws;
+  let miNombre  = '';
+  let miColor   = '';
+  let modoActivo = 'broadcast';      // solo aplica en sala general
+  let vistaActiva = null;             // null | 'sala' | nombre de usuario
+
+  // Almacena mensajes no leídos por usuario: { nombre: count }
+  const noLeidos = {};
+  // Almacena el color de cada usuario conocido: { nombre: color }
+  const coloresUsuarios = {};
+
+  // ═══════════════════════════════════════════════════
+  //  CONEXIÓN
+  // ═══════════════════════════════════════════════════
+  function conectar() {
+    const nombre = document.getElementById('inp-nombre').value.trim();
+    if (!nombre) { alert('Ingresa tu nombre.'); return; }
+    miNombre = nombre;
+    const btn = document.getElementById('btn-entrar');
+    btn.disabled = true; btn.textContent = 'Conectando…';
+
+    ws = new WebSocket(`ws://${location.host}`);
+
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ nombre }));
+    };
+
+    ws.onmessage = (e) => {
+      const datos = JSON.parse(e.data);
+      if      (datos.tipo === 'bienvenida')     onBienvenida(datos);
+      else if (datos.tipo === 'mensaje')        agregarMensaje(datos);
+      else if (datos.tipo === 'sistema')        agregarSistema(datos.texto);
+      else if (datos.tipo === 'lista_usuarios') actualizarUsuarios(datos.usuarios);
+      else if (datos.tipo === 'error')          { alert(datos.texto); ws.close(); btn.disabled = false; btn.textContent = 'ENTRAR AL CHAT'; }
+    };
+
+    ws.onclose = () => {
+      setEstado(false);
+      agregarSistema('⚠️ Desconectado del servidor.');
+      document.getElementById('inp-msg').disabled    = true;
+      document.getElementById('btn-enviar').disabled = true;
+    };
+
+    ws.onerror = () => {
+      alert('No se pudo conectar. Verifica que el servidor esté corriendo.');
+      btn.disabled = false; btn.textContent = 'ENTRAR AL CHAT';
+    };
+  }
+
+  function onBienvenida({ nombre, color }) {
+    miColor = color;
+    coloresUsuarios[nombre] = color;
+    document.getElementById('login').style.display = 'none';
+    document.getElementById('chat').classList.add('visible');
+    setEstado(true);
+    // NO abrimos ningún chat automáticamente — el usuario elige
+  }
+
+  // ═══════════════════════════════════════════════════
+  //  ENVIAR
+  // ═══════════════════════════════════════════════════
+  function enviar() {
+    const inp   = document.getElementById('inp-msg');
+    const texto = inp.value.trim();
+    if (!texto || !ws) return;
+
+    if (vistaActiva === 'sala') {
+      // Sala general: broadcast o multicast
+      if (modoActivo === 'broadcast') {
+        ws.send(JSON.stringify({ tipo: 'broadcast', texto }));
+
+      } else if (modoActivo === 'multicast') {
+        const checks = document.querySelectorAll('#checks-multicast input:checked');
+        const dests  = [...checks].map(c => c.value);
+        if (!dests.length) { agregarSistema('⚠️ Selecciona al menos un usuario para Multicast.'); return; }
+        ws.send(JSON.stringify({ tipo: 'multicast', texto, destinatarios: dests }));
+      }
+    } else if (vistaActiva) {
+      // Vista privada: unicast
+      ws.send(JSON.stringify({ tipo: 'unicast', texto, destinatario: vistaActiva }));
+    }
+
+    inp.value = ''; inp.focus();
+  }
+
+  // ═══════════════════════════════════════════════════
+  //  MODOS (solo sala general)
+  // ═══════════════════════════════════════════════════
+  function setModo(modo) {
+    modoActivo = modo;
+    document.querySelectorAll('.btn-modo').forEach(b => b.classList.remove('activo'));
+    document.getElementById(`modo-${modo}`).classList.add('activo');
+    document.getElementById('ctrl-multicast').classList.toggle('visible', modo === 'multicast');
+    const ph = {
+      broadcast: '📢 Broadcast — mensaje a todos…',
+      multicast: '👥 Multicast — elige destinatarios abajo…'
+    };
+    document.getElementById('inp-msg').placeholder = ph[modo] || ph.broadcast;
+    document.body.className = '';
+  }
+
+  // Anycast: el usuario presiona ⚡ y escribe su mensaje en el mismo input
+  function enviarAnycast() {
+    const inp   = document.getElementById('inp-msg');
+    const texto = inp.value.trim();
+    if (!texto) {
+      // Si el input está vacío, avisar con placeholder temporal
+      inp.placeholder = '⚡ Escribe un mensaje y presiona ⚡ para enviar por Anycast…';
+      inp.focus();
+      return;
+    }
+    ws.send(JSON.stringify({ tipo: 'anycast', texto }));
+    inp.value = ''; inp.focus();
+    inp.placeholder = '📢 Broadcast — mensaje a todos…';
+  }
+
+  // ═══════════════════════════════════════════════════
+  //  NAVEGACIÓN: SALA ↔ CHAT PRIVADO
+  // ═══════════════════════════════════════════════════
+  function abrirSala() {
+    vistaActiva = 'sala';
+
+    // Mostrar área activa, ocultar pantalla vacía
+    document.getElementById('pantalla-vacia').style.display = 'none';
+    document.getElementById('area-activa').style.display    = 'flex';
+
+    // Sidebar activos
+    document.getElementById('sb-sala').classList.add('activo');
+    document.querySelectorAll('.usr-item').forEach(el => el.classList.remove('activo'));
+
+    // Topbar
+    const ava = document.getElementById('topbar-ava');
+    ava.textContent = '💬';
+    ava.style.background = '';
+    ava.className = 'topbar-ava sala';
+    document.getElementById('topbar-titulo').textContent = 'Sala General';
+    document.getElementById('topbar-sub').textContent    = 'Broadcast · Multicast';
+
+    // Mostrar/ocultar controles de sala
+    document.getElementById('barra-modos').classList.add('visible');
+    document.getElementById('banner-unicast').classList.remove('visible');
+    document.getElementById('btn-anycast').style.display = 'flex';
+    document.body.className = '';
+
+    // Habilitar input
+    document.getElementById('inp-msg').disabled    = false;
+    document.getElementById('btn-enviar').disabled = false;
+
+    // Vistas de chat: mostrar sala
+    document.querySelectorAll('.chat-view').forEach(v => v.classList.remove('visible'));
+    document.getElementById('chat-sala').classList.add('visible');
+
+    // Placeholder y modo activo
+    const ph = { broadcast:'📢 Broadcast — mensaje a todos…', multicast:'👥 Multicast — elige destinatarios abajo…' };
+    document.getElementById('inp-msg').placeholder = ph[modoActivo] || ph.broadcast;
+
+    // Limpiar badge de sala
+    noLeidos['sala'] = 0;
+    actualizarBadgeSala();
+    bajar('chat-sala');
+    document.getElementById('inp-msg').focus();
+  }
+
+  function abrirPrivado(nombre) {
+    vistaActiva = nombre;
+
+    // Mostrar área activa, ocultar pantalla vacía
+    document.getElementById('pantalla-vacia').style.display = 'none';
+    document.getElementById('area-activa').style.display    = 'flex';
+
+    // Sidebar activos
+    document.getElementById('sb-sala').classList.remove('activo');
+    document.querySelectorAll('.usr-item').forEach(el => {
+      el.classList.toggle('activo', el.dataset.nombre === nombre);
+    });
+
+    // Topbar
+    const color = coloresUsuarios[nombre] || '#888';
+    const ava = document.getElementById('topbar-ava');
+    ava.textContent = nombre[0].toUpperCase();
+    ava.style.background = color;
+    ava.className = 'topbar-ava';
+    document.getElementById('topbar-titulo').textContent = nombre;
+    document.getElementById('topbar-sub').textContent    = '🎯 Chat privado · Unicast';
+
+    // Controles
+    document.getElementById('barra-modos').classList.remove('visible');
+    document.getElementById('ctrl-multicast').classList.remove('visible');
+    document.getElementById('banner-unicast').classList.add('visible');
+    document.getElementById('banner-unicast-txt').textContent = `Mensajes privados con ${nombre}`;
+    document.getElementById('btn-anycast').style.display = 'none';
+    document.body.className = 'modo-unicast';
+
+    // Habilitar input
+    document.getElementById('inp-msg').disabled    = false;
+    document.getElementById('btn-enviar').disabled = false;
+
+    // Crear vista si no existe
+    const viewId = `chat-priv-${esc(nombre)}`;
+    if (!document.getElementById(viewId)) {
+      const div = document.createElement('div');
+      div.className = 'chat-view';
+      div.id = viewId;
+      document.querySelector('.chats-wrapper').appendChild(div);
+    }
+
+    // Mostrar vista
+    document.querySelectorAll('.chat-view').forEach(v => v.classList.remove('visible'));
+    document.getElementById(viewId).classList.add('visible');
+
+    // Limpiar badge
+    noLeidos[nombre] = 0;
+    actualizarBadge(nombre);
+
+    document.getElementById('inp-msg').placeholder = `Mensaje privado a ${nombre}…`;
+    bajar(viewId);
+    document.getElementById('inp-msg').focus();
+  }
+
+  // ═══════════════════════════════════════════════════
+  //  MENSAJES
+  // ═══════════════════════════════════════════════════
+  const MODO_META = {
+    broadcast: { icono:'📢', etiqueta:'BROADCAST', color:'#00FFA3' },
+    unicast:   { icono:'🎯', etiqueta:'UNICAST',   color:'#45B7D1' },
+    multicast: { icono:'👥', etiqueta:'MULTICAST', color:'#FFEAA7' },
+    anycast:   { icono:'⚡', etiqueta:'ANYCAST',   color:'#DDA0DD' },
+  };
+
+  function agregarMensaje({ modo, nombre, color, texto, hora, destinatario, anycast_origin }) {
+    const esPropio = nombre === miNombre;
+    const meta     = MODO_META[modo] || MODO_META.broadcast;
+
+    if (modo === 'unicast') {
+      // Anycast llega como unicast — tratarlo igual pero mostrar ⚡ si anycast_origin
+      const interlocutor = esPropio ? destinatario : nombre;
+
+      if (!esPropio) coloresUsuarios[nombre] = color;
+
+      // Obtener o crear vista privada
+      const viewId = `chat-priv-${esc(interlocutor)}`;
+      let vista = document.getElementById(viewId);
+      if (!vista) {
+        vista = document.createElement('div');
+        vista.className = 'chat-view';
+        vista.id = viewId;
+        document.querySelector('.chats-wrapper').appendChild(vista);
+      }
+
+      // Si viene de anycast, mostrar etiqueta ⚡ ANYCAST en vez de 🎯 UNICAST
+      const modoVisual = anycast_origin ? 'anycast' : 'unicast';
+      const metaVisual = MODO_META[modoVisual];
+      const wrap = crearBurbuja({ modo: modoVisual, nombre, color, texto, hora, destinatario, esPropio, meta: metaVisual });
+      vista.appendChild(wrap);
+
+      if (vistaActiva !== interlocutor && !esPropio) {
+        noLeidos[interlocutor] = (noLeidos[interlocutor] || 0) + 1;
+        actualizarBadge(interlocutor);
+        actualizarPreview(interlocutor, anycast_origin ? `⚡ ${texto}` : texto);
+      } else {
+        bajar(viewId);
+      }
+
+    } else {
+      // Sala general (broadcast / multicast)
+      const wrap = crearBurbuja({ modo, nombre, color, texto, hora, destinatario, esPropio, meta });
+      document.getElementById('chat-sala').appendChild(wrap);
+
+      if (vistaActiva === 'sala') {
+        bajar('chat-sala');
+      } else if (!esPropio) {
+        // Badge de notificación en la sala general
+        noLeidos['sala'] = (noLeidos['sala'] || 0) + 1;
+        actualizarBadgeSala();
+        actualizarPreviewSala(texto);
+      }
+    }
+  }
+
+  function crearBurbuja({ modo, nombre, color, texto, hora, destinatario, esPropio, meta }) {
+    const wrap = document.createElement('div');
+    wrap.className    = `msg-wrap ${esPropio ? 'propio' : 'ajeno'}`;
+    wrap.dataset.modo = modo;
+    wrap.innerHTML = `
+      <div class="msg-ava" style="background:${color}">${nombre[0].toUpperCase()}</div>
+      <div class="msg-contenido">
+        <div class="msg-meta">
+          <span class="msg-autor" style="color:${esPropio ? 'var(--verde)' : color}">${esc(nombre)}</span>
+          <span class="msg-modo-tag" style="color:${meta.color};border-color:${meta.color}">${meta.icono} ${meta.etiqueta}</span>
+          ${destinatario && modo !== 'unicast' ? `<span class="msg-dest">→ ${esc(destinatario)}</span>` : ''}
+          <span class="msg-hora">${esc(hora)}</span>
+        </div>
+        <div class="msg-burbuja">${esc(texto)}</div>
+      </div>`;
+    return wrap;
+  }
+
+  function agregarSistema(texto) {
+    const div = document.createElement('div');
+    div.className = 'msg-sistema';
+    div.textContent = texto;
+    // Mensajes de sistema: van a la vista activa; si no hay ninguna, van a sala
+    let target;
+    if (vistaActiva === 'sala' || vistaActiva === null) {
+      target = document.getElementById('chat-sala');
+    } else {
+      target = document.getElementById(`chat-priv-${esc(vistaActiva)}`);
+    }
+    if (target) { target.appendChild(div); if (vistaActiva !== null) bajar(target.id); }
+  }
+
+  // ═══════════════════════════════════════════════════
+  //  USUARIOS
+  // ═══════════════════════════════════════════════════
+  function actualizarUsuarios(lista) {
+    // Guardar colores
+    lista.forEach(u => { coloresUsuarios[u.nombre] = u.color; });
+
+    const n = lista.length;
+    document.getElementById('txt-conteo').textContent =
+      `${n} usuario${n!==1?'s':''} conectado${n!==1?'s':''}`;
+
+    // Sidebar: lista de usuarios para abrir chats privados
+    const cont = document.getElementById('lista-usuarios');
+    cont.innerHTML = '';
+    lista.forEach(u => {
+      if (u.nombre === miNombre) return; // no mostrarse a sí mismo
+      const d = document.createElement('div');
+      d.className = 'usr-item';
+      d.dataset.nombre = u.nombre;
+      if (vistaActiva === u.nombre) d.classList.add('activo');
+
+      const unread = noLeidos[u.nombre] || 0;
+      const preview = (window._lastPreview && window._lastPreview[u.nombre]) || '';
+
+      d.innerHTML = `
+        <div class="usr-ava" style="background:${u.color}">${u.nombre[0].toUpperCase()}</div>
+        <div class="usr-info">
+          <span class="usr-nombre">${esc(u.nombre)}</span>
+          <span class="usr-preview">${preview ? esc(preview) : '🎯 Unicast disponible'}</span>
+        </div>
+        <div class="badge-unread ${unread ? '' : 'oculto'}" id="badge-${esc(u.nombre)}">${unread}</div>`;
+      d.onclick = () => abrirPrivado(u.nombre);
+      cont.appendChild(d);
+    });
+
+    // Checkboxes multicast
+    const box     = document.getElementById('checks-multicast');
+    const prevSet = new Set([...box.querySelectorAll('input:checked')].map(c => c.value));
+    box.innerHTML = '';
+    const otros = lista.filter(u => u.nombre !== miNombre);
+    if (!otros.length) { box.innerHTML = '<p class="checks-vacio">Sin otros usuarios</p>'; return; }
+    otros.forEach(u => {
+      const lbl = document.createElement('label');
+      lbl.className = 'check-item';
+      lbl.innerHTML = `
+        <input type="checkbox" value="${esc(u.nombre)}" ${prevSet.has(u.nombre)?'checked':''}/>
+        <div class="check-ava" style="background:${u.color}">${u.nombre[0].toUpperCase()}</div>
+        <span class="check-nombre">${esc(u.nombre)}</span>`;
+      box.appendChild(lbl);
+    });
+  }
+
+  function actualizarBadge(nombre) {
+    const el = document.getElementById(`badge-${esc(nombre)}`);
+    if (!el) return;
+    const n = noLeidos[nombre] || 0;
+    el.textContent = n;
+    el.classList.toggle('oculto', n === 0);
+  }
+
+  function actualizarPreview(nombre, texto) {
+    if (!window._lastPreview) window._lastPreview = {};
+    window._lastPreview[nombre] = texto;
+    const item = document.querySelector(`.usr-item[data-nombre="${nombre}"] .usr-preview`);
+    if (item) item.textContent = texto;
+  }
+
+  // Badge de notificación para la Sala General
+  function actualizarBadgeSala() {
+    const el = document.getElementById('badge-sala');
+    if (!el) return;
+    const n = noLeidos['sala'] || 0;
+    el.textContent = n;
+    el.classList.toggle('oculto', n === 0);
+  }
+
+  function actualizarPreviewSala(texto) {
+    const el = document.getElementById('ci-sala-preview');
+    if (el) el.textContent = texto;
+  }
+
+  // ═══════════════════════════════════════════════════
+  //  UTILIDADES
+  // ═══════════════════════════════════════════════════
+  function setEstado(on) {
+  document.getElementById('punto').className        = 'punto'+(on?' on':'');
+  // Usamos template literals (backticks) para inyectar la variable global miNombre
+  document.getElementById('estado-txt').textContent = on ? `Conectado como: ${miNombre}` : 'Desconectado';
+}
+
+  function bajar(viewId) {
+    const m = document.getElementById(viewId);
+    if (m) m.scrollTop = m.scrollHeight;
+  }
+
+  function esc(s) {
+    return String(s)
+      .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+      .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  // ═══════════════════════════════════════════════════
+  //  EVENTOS
+  // ═══════════════════════════════════════════════════
+  document.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('inp-nombre').addEventListener('keydown', e => { if(e.key==='Enter') conectar(); });
+    document.getElementById('inp-msg').addEventListener('keydown',    e => { if(e.key==='Enter') enviar(); });
+  });
+</script>
+</body>
+</html>
